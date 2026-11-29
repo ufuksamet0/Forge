@@ -1,0 +1,10 @@
+{
+  "tasks": 20,
+  "pass": true,
+  "plan_ms": 1538.4,
+  "baseline_ms": 2751.3,
+  "human_interventions": 2,
+  "est_cost_cents": 50,
+  "violations_blocked": 2,
+  "engine": "local-dag"
+}

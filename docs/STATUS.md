@@ -74,3 +74,9 @@ Spec: `02-forge.md` (122 lines) — authoritative. Repo was empty except spec.
 - Deps: pip check clean; freeze recorded (fastapi 0.115, sqlalchemy 2.0.35, langgraph 1.2.24, psycopg2-binary added for PG).
 - Web: tsc clean, build ok (5 routes incl. context). lint via next skipped (interactive, documented).
 - Remaining honest gaps: OIDC, OTel export, Temporal server, real LLM/embeddings, Redis-cluster/NATS-JS durability, multi-host bench, screenshots already taken Phase 3 (5 shots), demo recording, release tag → Phase 6.
+
+## Phase 6 CLOSED (2026-11-29) — RELEASE v0.6.0
+- 20-task matrix: 20/20 pass, plan 1538ms vs baseline 2751ms, 2 interventions, 50c est, 2 violations blocked (evidence/bench-matrix.json).
+- README: screenshots+arch+config+resume bullet. DEMO_SCRIPT (90s), INTERVIEW, RELEASE notes.
+- Final gates: 20 pytest ok, demo DEMO_OK (merged), web build ok, 5 real screenshots.
+- 02-Forge DONE per feasible acceptance. 03-Sentinel UNBLOCKED on sign-off.
