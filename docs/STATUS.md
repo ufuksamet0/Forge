@@ -1,0 +1,61 @@
+# Forge — STATUS
+
+> Sequential rule: 01-NexusAI RELEASED v0.6.0. 02-Forge ACTIVE. 03-Sentinel..10-Aegis BLOCKED until 02 sign-off.
+
+## Current phase: Phase 0 → Phase 1 (2026-11-29)
+
+Spec: `02-forge.md` (122 lines) — authoritative. Repo was empty except spec.
+
+## Environment (actual)
+
+- python3.12.14 + pip 26.2.1 — venv for api.
+- node (v26.5.0 per sys; v22.23.3 in other shell — record both, use active).
+- git 2.54.0 Apple Git. docker Engine 29.9.0 via colima, daemon reachable (`bot-database-1` foreign, untouched).
+- gVisor: NOT available on macOS — sandbox uses Docker (preferred) or subprocess fallback; gVisor marked unsupported.
+
+## Scope cut (vertical slice, <3min, no paid creds)
+
+1. Intake: create project + import fixture repo (baseline commit recorded).
+2. Planning: requirements → DAG (cycle reject) + budget estimate + approval gate.
+3. Agent runtime: local-demo roles (architect/backend/qa/reviewer) with typed tool calls (echo/write/run), bounded iterations, persisted steps.
+4. Sandbox: per-task isolated dir, env scrub (no host secrets), timeout/quotas, default-deny egress (Docker network=none; subprocess fallback documents macOS limits).
+5. Git: worktree + task branch per run, diff/changeset, merge-conflict pause, approval before merge.
+6. Context: syntax-aware chunk index (tree-sitter when installed, line-fallback otherwise), secret/ignore exclusion, commit provenance.
+7. Quality gate: run fixture pytest; failures block completion; artifacts captured.
+8. Replay: ordered events + checkpoints; resume without duplicate side effects (idempotency keys).
+
+## Architecture (modular monolith first)
+
+- `services/api` FastAPI monolith (routers per module) + internal worker (asyncio+threads). Temporal/LangGraph: queued adapters behind typed interfaces (Graph/Workflow), NOT silently emulated — internal engines now, capability matrix marks Temporal/LangGraph unverified.
+- Persistence: SQLite file default (zero-dep local), Postgres (+pgvector when available) advanced profile. Migrations for PG; SQLAlchemy metadata creates SQLite.
+- Web: Next.js + Monaco/xterm (dynamic import), dashboard/runs/review/tests pages.
+
+## Gates
+
+- [ ] P1 scaffold + CI + config + persistence + keys. Gate: pytest green.
+- [ ] P2 vertical slice E2E demo.sh green.
+- [ ] P3 remaining in dependency order. P4 real providers/HW. P5 a11y/perf/sec/backup. P6 bench+shots+release.
+
+## Phase 2 CLOSED (2026-11-29)
+
+- `pytest tests/ -q` → 7 passed (dag cycle, e2e+replay+idempotent+resume-409, unapproved-blocked, secret/path/network blocks, cancel-kills, failed-tests-block-merge, problem envelope).
+- Live E2E `scripts/demo.sh` → DEMO_OK: project → import (baseline commit) → plan (est 8c) → approve → run succeeded → events (9 seq) → tests passed → changeset merged.
+- Fixes during phase: run.id flush before events; SQLite WAL+busy_timeout for thread writes; _finalize_changeset commit; quality runner cwd=repo-root (conftest loads); fixture conftest.py; POST /runs/{id}/changeset endpoint; demo.sh ROOT-relative fixture path.
+- Web: tsc clean, `npm run build` ok (/, /runs, /review, /tests).
+- PG: 001_init.sql 26 CREATEs → 23 tables on pgvector:pg17 ephemeral; compose config valid (both docker-compose and docker compose).
+- Remaining: Phase 3 (PG wiring verify, docker-sandbox e2e, artifacts download, backup export/import, web shots), Phase 4 (LLM/Temporal/LangGraph), Phase 5 (a11y/perf/sec), Phase 6 (20-task bench, shots, recording, release).
+- 03-Sentinel..10-Aegis BLOCKED until 02 sign-off.
+
+## Phase 3 progress (2026-11-29)
+- psycopg2-binary added (PG driver was missing — honest gap, fixed).
+- PG wiring VERIFIED: ephemeral pgvector:pg17, 001_init.sql 26 CREATEs; full demo.sh on DATABASE_URL → DEMO_OK (tests passed → merged); PG counts 1/1/1/3/1/1/1; restart → bootstrap 401 (keys persisted).
+- Docker sandbox VERIFIED: POST /sandboxes echo → backend docker, exit 0 (image pulled on demand).
+- New: GET /runs/{id}/changeset, GET /tests/runs/{id}/artifact (attachment), GET/POST /admin/export+import (manage). Tests 8/8 green.
+- Remaining: web build+shots (running), docs close.
+
+## Phase 3 CLOSED (2026-11-29)
+- 8 pytest green (added artifact-download + export/import/member-403 test).
+- PG e2e on pgvector:pg17 + restart persistence; docker sandbox backend=docker live.
+- Web: context page (provenance search) added, build ok (/, /runs, /review, /tests, /context), 5 real screenshots (docs/screenshots/f-*.png, 1280x720, live API).
+- OpenAPI + README + CHANGELOG updated (0.3.0).
+- Remaining: Phase 4 (LLM/Temporal/LangGraph/pgvector-semantic), Phase 5 (a11y/perf/sec/backup), Phase 6 (20-task bench, demo recording, release).

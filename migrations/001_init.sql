@@ -1,0 +1,28 @@
+-- Forge Phase 2 schema (Postgres 17 + optional pgvector). Advanced profile.
+-- SQLite (SQLAlchemy metadata.create_all) is the minimal local path.
+CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS repositories (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, url TEXT NOT NULL DEFAULT '', baseline_commit TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS requirements (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', est_cost INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, plan_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'echo', payload JSONB NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'queued', created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS task_dependencies (id TEXT PRIMARY KEY, plan_id TEXT NOT NULL, before_id TEXT NOT NULL, after_id TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS agents (id TEXT PRIMARY KEY, role TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, plan_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', idempotency_key TEXT NOT NULL DEFAULT '', failure TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ DEFAULT now());
+CREATE UNIQUE INDEX IF NOT EXISTS uq_runs_plan_key ON runs(plan_id, idempotency_key) WHERE idempotency_key <> '';
+CREATE TABLE IF NOT EXISTS run_steps (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, task_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', output TEXT NOT NULL DEFAULT '', attempt INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS tool_calls (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, step_id TEXT NOT NULL, tool TEXT NOT NULL, args JSONB NOT NULL DEFAULT '{}', result TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS sandboxes (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, task_id TEXT NOT NULL, backend TEXT NOT NULL DEFAULT 'subprocess', workdir TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'running', created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS execution_events (id TEXT PRIMARY KEY, sandbox_id TEXT NOT NULL, stream TEXT NOT NULL DEFAULT 'stdout', data TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS branches (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, name TEXT NOT NULL, base TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS changesets (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, diff TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS approvals (id TEXT PRIMARY KEY, target_type TEXT NOT NULL, target_id TEXT NOT NULL, actor TEXT NOT NULL DEFAULT 'owner', created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS code_chunks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, path TEXT NOT NULL, commit TEXT NOT NULL DEFAULT '', lang TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ DEFAULT now());
+CREATE INDEX IF NOT EXISTS idx_chunks_proj ON code_chunks(project_id);
+CREATE TABLE IF NOT EXISTS index_jobs (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', chunks INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS test_runs (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', summary TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS findings (id TEXT PRIMARY KEY, test_run_id TEXT NOT NULL, severity TEXT NOT NULL DEFAULT 'info', message TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS checkpoints (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, state JSONB NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS run_events (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, seq INT NOT NULL DEFAULT 0, kind TEXT NOT NULL, data JSONB NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ DEFAULT now());
+CREATE INDEX IF NOT EXISTS idx_events_run ON run_events(run_id, seq);
+CREATE TABLE IF NOT EXISTS api_keys (id TEXT PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, prefix TEXT NOT NULL, scopes JSONB NOT NULL DEFAULT '[]', role TEXT NOT NULL DEFAULT 'member', revoked BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS audit_events (id TEXT PRIMARY KEY, actor TEXT NOT NULL DEFAULT 'system', action TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ DEFAULT now());

@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    ports: ["55434:5432"]
+    environment: {POSTGRES_USER: forge, POSTGRES_PASSWORD: forge_dev_only, POSTGRES_DB: forgedb}
+    volumes: [pgdata:/var/lib/postgresql/data]
+  api:
+    build: ../services/api
+    ports: ["8090:8090"]
+    environment:
+      ADDR: ":8090"
+      DATABASE_URL: "postgresql://forge:forge_dev_only@postgres:5432/forgedb"
+      WORK_ROOT: "/tmp/forge-work"
+    volumes: [workdata:/tmp/forge-work]
+    depends_on: [postgres]
+volumes: {pgdata: {}, workdata: {}}

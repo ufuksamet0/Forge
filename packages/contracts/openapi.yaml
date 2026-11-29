@@ -1,0 +1,25 @@
+openapi: 3.1.0
+info: {title: Forge, version: 0.2.0}
+servers: [{url: http://localhost:8090}]
+paths:
+  /healthz: {get: {responses: {'200': {description: ok}}}}
+  /projects: {post: {responses: {'201': {}, '400': {}, '401': {}}}}
+  /projects/{id}/import: {post: {responses: {'201': {}, '404': {}, '422': {}}}}
+  /plans: {post: {responses: {'201': {}, '422': {}}}}
+  /plans/{id}/approve: {post: {responses: {'200': {}, '403': {}, '409': {}}}}
+  /runs: {post: {responses: {'202': {}, '409': {}}}}
+  /runs/{id}: {get: {responses: {'200': {}}}}
+  /runs/{id}/cancel: {post: {responses: {'200': {}, '409': {}}}}
+  /runs/{id}/resume: {post: {responses: {'202': {}, '409': {}}}}
+  /runs/{id}/events: {get: {responses: {'200': {}}}}
+  /sandboxes: {post: {responses: {'201': {}, '422': {}}}}
+  /changesets/{id}: {get: {responses: {'200': {}}}}
+  /changesets/{id}/approve: {post: {responses: {'200': {}, '403': {}, '409': {}}}}
+  /index/jobs: {post: {responses: {'201': {}}}}
+  /context/search: {post: {responses: {'200': {}}}}
+  /tests/runs: {post: {responses: {'200': {}, '201': {}}}}
+  /keys: {post: {responses: {'201': {}, '403': {}}}}
+  /runs/{id}/changeset: {get: {responses: {'200': {}, '404': {}}}}
+  /tests/runs/{id}/artifact: {get: {responses: {'200': {description: attachment}}}}
+  /admin/export: {get: {responses: {'200': {}, '403': {}}}}
+  /admin/import: {post: {responses: {'201': {}, '403': {}, '422': {}}}}

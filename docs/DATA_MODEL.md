@@ -1,0 +1,2 @@
+# DATA_MODEL — Forge (DDL migrations/001_init.sql; SQLAlchemy app/models.py)
+projects 1—N repositories/requirements/plans; plans 1—N tasks + task_dependencies (before,after); runs 1—N steps/tool_calls/events + checkpoints; sandboxes 1—N execution_events; changesets + approvals; code_chunks + index_jobs; test_runs 1—N findings; api_keys (hash unique), audit_events. UUID-ish TEXT ids, UTC timestamps, immutable events/audit, (plan,key) idempotency unique where key<>''.

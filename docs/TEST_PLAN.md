@@ -1,0 +1,1 @@
+# TEST_PLAN — Forge. Unit: dag order/cycle/estimate, tool validation, scrub/traversal blocks. Integration (tests/test_forge.py, 7 tests): e2e run+replay+idempotent+resume-409, unapproved-blocked, secret/path/network blocks, cancel-kills, failed-tests-block-merge, problem envelope. E2E: scripts/demo.sh. Mandatory §08 all covered. No weakened assertions.

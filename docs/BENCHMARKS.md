@@ -1,0 +1,1 @@
+# BENCHMARKS — Forge. Engineering goal: 20 reproducible coding tasks; report pass rate, interventions, cost, duration, violations vs single-agent baseline. Method: record hardware/OS/versions/dataset + raw output. No fabrication — runs recorded here with provenance.
