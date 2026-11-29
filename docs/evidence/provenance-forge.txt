@@ -1,0 +1,6 @@
+=== provenance ===
+date_utc=2026-11-29T11:42:22Z
+cpu=Apple M2
+os=27.2
+python=3.12 venv (fastapi 0.115, sqlalchemy 2.0.35)
+dataset=fixture demo-repo (calc+tests), plan 3 tasks lint>test>note, concurrency=1 sequential, warmup=none

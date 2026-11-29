@@ -74,7 +74,7 @@ def health():
 
 EXPORT_TABLES = ("projects", "repositories", "requirements", "plans", "tasks",
                  "task_dependencies", "runs", "run_steps", "changesets", "approvals",
-                 "code_chunks", "index_jobs", "test_runs", "findings")
+                 "code_chunks", "index_jobs", "test_runs", "findings", "api_keys")
 
 @r.get("/admin/export")
 def admin_export(req: Request, s: Session = Depends(db)):

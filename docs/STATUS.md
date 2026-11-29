@@ -66,3 +66,11 @@ Spec: `02-forge.md` (122 lines) — authoritative. Repo was empty except spec.
 - Ollama adapter (tags/chat/available/probe, stub-verified 3 tests); POST /plans/assist → 501 live-verified (no daemon; never faked).
 - Temporal: interface seam kept (graph runner), server integration queued (no server here) — explicit.
 - Remaining: Phase 5 (a11y/perf/sec/backup), Phase 6 (20-task bench, shots, recording, release).
+
+## Phase 5 CLOSED (2026-11-29)
+- Rate limit (300rpm/40 burst, per-identity, 429+Retry-After) + CSP/Permissions-Policy headers + 5MB body cap (413); 3 sec tests green.
+- Full suite 20/20 green. Bench N=10: p50 529.5ms p95 533.6ms.
+- Backup: backup.sh (sqlite copy + /admin/export) + restore verified 18/18 rows, runs:1 after import. PG dump via server-image binary (documented).
+- Deps: pip check clean; freeze recorded (fastapi 0.115, sqlalchemy 2.0.35, langgraph 1.2.24, psycopg2-binary added for PG).
+- Web: tsc clean, build ok (5 routes incl. context). lint via next skipped (interactive, documented).
+- Remaining honest gaps: OIDC, OTel export, Temporal server, real LLM/embeddings, Redis-cluster/NATS-JS durability, multi-host bench, screenshots already taken Phase 3 (5 shots), demo recording, release tag → Phase 6.

@@ -15,3 +15,6 @@
 | PG wiring | DATABASE_URL + 001_init.sql | ephemeral PG demo + restart | verified |
 | Docker sandbox | docker run network=none | live backend=docker | verified (gVisor N/A macOS) |
 | Backup export/import + artifacts | /admin/* + artifact endpoint | test + live | verified |
+| Rate limit/headers/body-cap | main.py middleware | test_sec (3) | verified |
+| Backup/restore | backup.sh + admin export/import | live 18/18 | verified |
+| Bench | bench.py N=10 | p50 529.5 p95 533.6 | measured single-host |
