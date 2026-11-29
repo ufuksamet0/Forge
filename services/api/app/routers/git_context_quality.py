@@ -91,6 +91,8 @@ def index_job(body: dict, req: Request, s: Session = Depends(db)):
         pass
     for rel, lang, text in chunks[:2000]:
         s.add(models.CodeChunk(project_id=pid, path=rel, commit=base, lang=lang, text=text))
+    s.flush()  # rows must exist before embedding UPDATEs match them
+    _store_embeddings(s, pid, chunks)
     audit(s, "api", "index.job", job.id)
     s.commit()
     return ok({"id": job.id, "chunks": len(chunks)}, c, 201)
@@ -102,9 +104,47 @@ def context_search(body: dict, req: Request, s: Session = Depends(db)):
     if not q:
         return problem(c, 400, "Bad Request", "q required")
     pid = body.get("project_id", "")
+    mode = (body.get("mode") or "lexical").strip()
+    if mode == "semantic":
+        hits = _semantic_search(s, pid, q)
+        if hits is None:
+            return problem(c, 501, "Not Implemented", "semantic search needs Postgres+pgvector (DATABASE_URL); SQLite uses lexical")
+        eng = ("tree-sitter" if _has_ts() else "line-fallback") + "+pgvector-cosine"
+        return ok({"hits": hits, "engine": eng}, c)
     rows = s.query(models.CodeChunk).filter_by(project_id=pid).all() if pid else []
     hits = [{"path": r.path, "commit": r.commit, "snippet": r.text[:300]} for r in rows if q.lower() in r.text.lower()][:20]
     return ok({"hits": hits, "engine": "tree-sitter" if _has_ts() else "line-fallback"}, c)
+
+def _store_embeddings(s, pid: str, chunks: list) -> int:
+    """Best-effort pgvector write; returns count stored (0 on SQLite)."""
+    from ..engine import embed as emb
+    from sqlalchemy import text as _text
+    try:
+        for rel, lang, txt in chunks[:2000]:
+            v = emb.embed(txt[:2000])
+            lit = "[" + ",".join(f"{x:.6f}" for x in v) + "]"
+            s.execute(_text("UPDATE code_chunks SET embedding = CAST(:e AS vector) WHERE project_id = :p AND path = :r AND text = :t"),
+                      {"e": lit, "p": pid, "r": rel, "t": txt[:4000]})
+        s.commit()
+        return min(len(chunks), 2000)
+    except Exception:
+        s.rollback()
+        return 0
+
+def _semantic_search(s, pid: str, q: str):
+    """Returns hits or None when pgvector unavailable. Never fabricates."""
+    from ..engine import embed as emb
+    from sqlalchemy import text as _text
+    try:
+        v = emb.embed(q)
+        lit = "[" + ",".join(f"{x:.6f}" for x in v) + "]"
+        rows = s.execute(_text(
+            "SELECT path, commit, left(text,300) AS snip, embedding <=> CAST(:e AS vector) AS d "
+            "FROM code_chunks WHERE project_id = :p AND embedding IS NOT NULL "
+            "ORDER BY d LIMIT 20"), {"e": lit, "p": pid}).mappings().all()
+        return [{"path": r["path"], "commit": r["commit"], "snippet": r["snip"], "distance": round(float(r["d"]), 4)} for r in rows]
+    except Exception:
+        return None
 
 def _has_ts() -> bool:
     try:

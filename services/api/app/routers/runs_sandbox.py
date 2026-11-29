@@ -4,10 +4,11 @@ from fastapi import APIRouter, Request, Depends
 from sqlalchemy.orm import Session
 from .. import models
 from ..deps import db, cid, problem, ok, need, audit
-from ..engine import dag, agents, sandbox as sbx, gitops
+from ..engine import dag, agents, sandbox as sbx, gitops, graph
 from ..config import Cfg
 
 r = APIRouter()
+_engine: dict = {}
 _locks: dict[str, threading.Lock] = {}
 def _lock(run_id: str) -> threading.Lock:
     return _locks.setdefault(run_id, threading.Lock())
@@ -60,72 +61,94 @@ def _execute(run_id: str):
         s.commit()
         # skip already-succeeded (resume path)
         done = {st.task_id for st in s.query(models.RunStep).filter_by(run_id=run_id, status="succeeded").all()}
-        for idx, nm in enumerate(ordered):
-            t = by_name[nm]
-            s2 = Mk()
-            cur = s2.query(models.Run).filter_by(id=run_id).first()
-            if cur and cur.status == "cancelled":
-                s2.close()
-                _emit(s, run_id, "cancelled", {"at": nm})
-                s.commit()
-                return
-            s2.close()
-            if t.id in done:
-                continue
-            role = agents.role_for(t.kind, idx)
-            step = models.RunStep(run_id=run_id, task_id=t.id, status="running")
-            s.add(step); s.flush()
-            _emit(s, run_id, "step_started", {"task": nm, "role": role})
-            s.add(models.Checkpoint(run_id=run_id, state={"at": nm}))
+        idx_of = {nm: i for i, nm in enumerate(names)}
+        named_deps = [(name_by_id[b], name_by_id[a]) for b, a in deps]
+        # Graph engine seam: local DAG runner by default, LangGraph StateGraph
+        # when FORGE_GRAPH=langgraph (verified where installed).
+        from ..engine import graph as _graph
+        _engine["backend"] = _graph.backend_name()
+
+        def do(nm: str) -> str:
+            return _do_task(s, run_id, wt, have_git, by_name[nm], idx_of[nm], done)
+
+        graph.run_ordered(names, named_deps, do)
+        run = s.query(models.Run).filter_by(id=run_id).first()
+        if run.status == "running":
+            run.status = "succeeded"
+            _emit(s, run_id, "succeeded", {})
             s.commit()
-            try:
-                if t.kind == "echo":
-                    agents.validate_tool("echo", t.payload)
-                    out = "echo: " + t.payload.get("text", "")
-                    s.add(models.ToolCall(run_id=run_id, step_id=step.id, tool="echo", args=t.payload, result=out))
-                    step.status, step.output = "succeeded", out
-                elif t.kind == "write":
-                    agents.validate_tool("write", t.payload)
-                    ap = sbx.assert_safe_path(wt, t.payload["path"])
-                    os.makedirs(os.path.dirname(ap) or wt, exist_ok=True)
-                    with open(ap, "w") as f:
-                        f.write(t.payload.get("content", ""))
-                    s.add(models.ToolCall(run_id=run_id, step_id=step.id, tool="write", args={"path": t.payload["path"]}, result=f"wrote {t.payload['path']}"))
-                    step.status, step.output = "succeeded", f"wrote {t.payload['path']}"
-                else:
-                    agents.validate_tool("run", t.payload)
-                    cmd = t.payload["cmd"]
-                    box = models.Sandbox(run_id=run_id, task_id=t.id, backend="subprocess", workdir=wt)
-                    s.add(box); s.flush()
-                    code, out = _cancellable_run(wt, cmd, box.id, run_id)
-                    s.add(models.ExecEvent(sandbox_id=box.id, data=out[-4000:]))
-                    s.add(models.ToolCall(run_id=run_id, step_id=step.id, tool="run", args={"cmd": cmd}, result=f"exit={code}"))
-                    box.status = "done"
-                    if code == 0:
-                        step.status, step.output = "succeeded", out[-2000:]
-                    else:
-                        step.status, step.output = "failed", out[-2000:]
-                        run.status, run.failure = "failed", f"task {nm} exit {code}"
-                        _emit(s, run_id, "step_failed", {"task": nm, "code": code})
-                        s.add(models.Checkpoint(run_id=run_id, state={"at": nm, "failed": True}))
-                        s.commit()
-                        _finalize_changeset(s, run_id, wt, have_git, branch)
-                        return
-                _emit(s, run_id, "step_done", {"task": nm})
-                s.commit()
-            except (ValueError, TimeoutError) as e:
-                step.status, step.output = "failed", str(e)[:2000]
-                run.status, run.failure = "failed", str(e)[:500]
-                _emit(s, run_id, "step_failed", {"task": nm, "error": str(e)[:200]})
-                s.commit()
-                _finalize_changeset(s, run_id, wt, have_git, branch)
-                return
-        run.status = "succeeded"
-        _emit(s, run_id, "succeeded", {})
-        s.commit()
-        _finalize_changeset(s, run_id, wt, have_git, branch)
+        if run.status != "cancelled":
+            _finalize_changeset(s, run_id, wt, have_git, branch)
     finally:
         s.close()
+
+
+def _do_task(s: Session, run_id: str, wt: str, have_git: bool, t, idx: int, done: set) -> str:
+    """Execute one task; no-op when run already terminal (no duplicate side effects)."""
+    from ..db import Session as Mk
+    run = s.query(models.Run).filter_by(id=run_id).first()
+    if run.status in ("failed", "cancelled", "paused"):
+        return run.status
+    if t.id in done:
+        return "succeeded"
+    nm = t.name
+    s2 = Mk()
+    cur = s2.query(models.Run).filter_by(id=run_id).first()
+    if cur and cur.status == "cancelled":
+        s2.close()
+        run.status = "cancelled"
+        _emit(s, run_id, "cancelled", {"at": nm})
+        s.commit()
+        return "cancelled"
+    s2.close()
+    role = agents.role_for(t.kind, idx)
+    step = models.RunStep(run_id=run_id, task_id=t.id, status="running")
+    s.add(step); s.flush()
+    _emit(s, run_id, "step_started", {"task": nm, "role": role})
+    s.add(models.Checkpoint(run_id=run_id, state={"at": nm}))
+    s.commit()
+    try:
+        if t.kind == "echo":
+            agents.validate_tool("echo", t.payload)
+            out = "echo: " + t.payload.get("text", "")
+            s.add(models.ToolCall(run_id=run_id, step_id=step.id, tool="echo", args=t.payload, result=out))
+            step.status, step.output = "succeeded", out
+        elif t.kind == "write":
+            agents.validate_tool("write", t.payload)
+            ap = sbx.assert_safe_path(wt, t.payload["path"])
+            os.makedirs(os.path.dirname(ap) or wt, exist_ok=True)
+            with open(ap, "w") as f:
+                f.write(t.payload.get("content", ""))
+            s.add(models.ToolCall(run_id=run_id, step_id=step.id, tool="write", args={"path": t.payload["path"]}, result=f"wrote {t.payload['path']}"))
+            step.status, step.output = "succeeded", f"wrote {t.payload['path']}"
+        else:
+            agents.validate_tool("run", t.payload)
+            cmd = t.payload["cmd"]
+            box = models.Sandbox(run_id=run_id, task_id=t.id, backend="subprocess", workdir=wt)
+            s.add(box); s.flush()
+            code, out = _cancellable_run(wt, cmd, box.id, run_id)
+            s.add(models.ExecEvent(sandbox_id=box.id, data=out[-4000:]))
+            s.add(models.ToolCall(run_id=run_id, step_id=step.id, tool="run", args={"cmd": cmd}, result=f"exit={code}"))
+            box.status = "done"
+            if code == 0:
+                step.status, step.output = "succeeded", out[-2000:]
+            else:
+                step.status, step.output = "failed", out[-2000:]
+                run.status, run.failure = "failed", f"task {nm} exit {code}"
+                _emit(s, run_id, "step_failed", {"task": nm, "code": code})
+                s.add(models.Checkpoint(run_id=run_id, state={"at": nm, "failed": True}))
+                s.commit()
+                return "failed"
+        _emit(s, run_id, "step_done", {"task": nm})
+        s.commit()
+        return "succeeded"
+    except (ValueError, TimeoutError) as e:
+        step.status, step.output = "failed", str(e)[:2000]
+        run.status, run.failure = "failed", str(e)[:500]
+        _emit(s, run_id, "step_failed", {"task": nm, "error": str(e)[:200]})
+        s.commit()
+        return "failed"
+
 
 def _cancellable_run(wt: str, cmd: list, box_id: str, run_id: str, timeout: int = 120) -> tuple[int, str]:
     """Popen + poll so cancel kills the subprocess (mandatory scenario)."""

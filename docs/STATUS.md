@@ -59,3 +59,10 @@ Spec: `02-forge.md` (122 lines) — authoritative. Repo was empty except spec.
 - Web: context page (provenance search) added, build ok (/, /runs, /review, /tests, /context), 5 real screenshots (docs/screenshots/f-*.png, 1280x720, live API).
 - OpenAPI + README + CHANGELOG updated (0.3.0).
 - Remaining: Phase 4 (LLM/Temporal/LangGraph/pgvector-semantic), Phase 5 (a11y/perf/sec/backup), Phase 6 (20-task bench, demo recording, release).
+
+## Phase 4 CLOSED (2026-11-29)
+- pgvector 0.8.7 verified: 002_vectors.sql, synthetic 8-dim embeddings (deterministic), _store_embeddings (fixed ::vector CAST + insert-order bugs), semantic search exact-match verified live (3/3 embedded, cosine-ranked). LIMIT documented: hash vectors carry no paraphrase semantics (test asserts exact-match only); real embedding adapter queued.
+- LangGraph 1.2.24 installed + graph.py seam (local default, StateGraph when FORGE_GRAPH=langgraph): 3 unit tests pass; run execution refactored to _do_task (terminal/no-dup guards); forge tests 17/17 on local AND langgraph-backed e2e/cancel subset; full demo.sh DEMO_OK + merged on langgraph backend.
+- Ollama adapter (tags/chat/available/probe, stub-verified 3 tests); POST /plans/assist → 501 live-verified (no daemon; never faked).
+- Temporal: interface seam kept (graph runner), server integration queued (no server here) — explicit.
+- Remaining: Phase 5 (a11y/perf/sec/backup), Phase 6 (20-task bench, shots, recording, release).

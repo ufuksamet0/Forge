@@ -80,6 +80,30 @@ def create_plan(body: dict, req: Request, s: Session = Depends(db)):
     return ok({"id": plan.id, "status": "draft", "est_cost_cents": plan.est_cost,
                "tasks": [{"id": t.id, "name": t.name} for t in s.query(models.Task).filter_by(plan_id=plan.id).all()]}, c, 201)
 
+@r.post("/plans/assist")
+def assist_plan(body: dict, req: Request, s: Session = Depends(db)):
+    """Ollama-backed task suggestion. 501 when no daemon (unverified, never faked)."""
+    c = cid(req)
+    _, err = need(s, req, "projects")
+    if err and err[0] == "unauth":
+        return problem(c, 401, "Unauthorized", "valid X-API-Key required")
+    from ..engine import ollama as _ol
+    if not _ol.available():
+        return problem(c, 501, "Not Implemented", "no Ollama daemon at OLLAMA_URL (default 127.0.0.1:11434); assist unverified")
+    goal = str(body.get("goal", ""))[:500]
+    model = str(body.get("model", "llama3"))[:100]
+    try:
+        raw = _ol.chat(model, "Propose 1-5 coding tasks as JSON list [{name,kind,payload}] for: " + goal)
+    except Exception as e:
+        return problem(c, 503, "Unavailable", f"ollama error: {str(e)[:200]}")
+    import json as _j
+    try:
+        start, end = raw.index("["), raw.rindex("]") + 1
+        tasks = _j.loads(raw[start:end])
+    except Exception:
+        return problem(c, 502, "Bad Gateway", "ollama returned non-JSON")
+    return ok({"suggestions": tasks, "model": model}, c)
+
 @r.post("/plans/{pid}/approve")
 def approve_plan(pid: str, body: dict, req: Request, s: Session = Depends(db)):
     c = cid(req)

@@ -23,3 +23,4 @@ paths:
   /tests/runs/{id}/artifact: {get: {responses: {'200': {description: attachment}}}}
   /admin/export: {get: {responses: {'200': {}, '403': {}}}}
   /admin/import: {post: {responses: {'201': {}, '403': {}, '422': {}}}}
+  /plans/assist: {post: {responses: {'200': {description: suggestions}, '501': {description: no daemon}}}}

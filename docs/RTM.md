@@ -8,7 +8,10 @@
 | Quality gate blocks merge | quality.py + approve check | test_failed_tests_block_merge | verified |
 | Replay/resume no-dup | events+checkpoints, skip-succeeded | e2e | verified |
 | Keys/roles | auth + deps | e2e bootstrap | verified |
-| Temporal/LangGraph/gVisor/Tauri/LLM | — | — | unverified, queued |
+| LangGraph runner seam | graph.py local/StateGraph + _execute wiring | unit + langgraph demo run | verified where installed |
+| pgvector semantic mechanism | 002 + embed + search | live 3/3 + ranked | verified plumbing; semantic quality synthetic-limited |
+| Ollama adapter + assist | ollama.py + /plans/assist | stub tests + live 501 | verified (no daemon) |
+| Temporal server / real LLM / gVisor / Tauri | — | — | unverified, queued |
 | PG wiring | DATABASE_URL + 001_init.sql | ephemeral PG demo + restart | verified |
 | Docker sandbox | docker run network=none | live backend=docker | verified (gVisor N/A macOS) |
 | Backup export/import + artifacts | /admin/* + artifact endpoint | test + live | verified |
