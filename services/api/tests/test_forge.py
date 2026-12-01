@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 os.environ["SQLITE_PATH"] = "/tmp/forge-test.db"
 os.environ["WORK_ROOT"] = "/tmp/forge-work-test"
 os.environ["RATE_LIMIT_RPM"] = "0"
+os.environ["FORGE_SANDBOX"] = "trusted-local"
 
 from app.main import app
 from app.db import init_db, Session
@@ -13,8 +14,8 @@ from app import models
 
 @pytest.fixture(scope="session", autouse=True)
 def _clean():
-    for f in ("/tmp/forge-test.db",):
-        try: os.remove(f)
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        try: os.remove("/tmp/forge-test.db" + suffix)
         except OSError: pass
     import shutil
     shutil.rmtree("/tmp/forge-work-test", ignore_errors=True)

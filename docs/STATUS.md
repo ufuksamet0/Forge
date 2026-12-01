@@ -93,3 +93,9 @@ Spec: `02-forge.md` (122 lines) — authoritative. Repo was empty except spec.
 - MotionUI: `apps/web/app/_product/product.css` += `fg-*` utilities (fade-up/shimmer/pulse/step, 120-200ms + reduced-motion). `npm run build` ok.
 - Bench: `docs/evidence/bench-forge-2026-12-01.json` N=10 p50 516.8ms p95 519.2ms (echo+pytest+write plan, trusted-local sandbox).
 - Fix (harness): `scripts/bench.py` + `bench_matrix.py` passed key as `body` positional (`api("GET",url,key)` -> header missing -> 401); now `api("GET",url,None,key)`. Product needed no change (TestClient proved GET 200).
+
+## Full-pass fixups (2026-12-01)
+- Assist tests isolated engine (own sqlite via monkeypatched Session/engine/SessMaker) — suite 25 passed (was order-dependent: shared singleton engine + stale WAL).
+- `_clean` now removes -wal/-shm/-journal too (stale WAL poisoned reruns).
+- Bench harness bug fixed (`api("GET",url,None,key)`), evidence `bench-forge-2026-12-01.json` N=10 p50 516.8ms p95 519.2ms.
+- MotionUI `fg-*` + web build ok. Live assist recorded blocked-pending-key.
