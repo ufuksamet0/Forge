@@ -22,3 +22,7 @@ Session = sessionmaker(bind=engine, expire_on_commit=False)
 
 def init_db():
     Base.metadata.create_all(engine)
+    from sqlalchemy import inspect, text
+    if "revision" not in {column["name"] for column in inspect(engine).get_columns("test_runs")}:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE test_runs ADD COLUMN revision VARCHAR NOT NULL DEFAULT ''"))

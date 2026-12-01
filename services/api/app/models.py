@@ -156,6 +156,7 @@ class IndexJob(Base):
 
 class TestRun(Base):
     __tablename__ = "test_runs"
+    revision: Mapped[str] = mapped_column(String, default="")
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: nid("tst"))
     run_id: Mapped[str] = mapped_column(String, nullable=False)
     status: Mapped[str] = mapped_column(String, nullable=False, default="queued")  # queued|passed|failed

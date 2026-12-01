@@ -53,7 +53,10 @@ def approve_changeset(csid: str, body: dict, req: Request, s: Session = Depends(
     if repo:
         import os
         wt = os.path.join(__import__("app.config", fromlist=["Cfg"]).Cfg.WORK_ROOT, cs.run_id, "wt")
-        branch = f"task-{cs.run_id[:8]}"
+        branch = f"task-{cs.run_id}"
+        if __import__("os").getenv("FORGE_SANDBOX") != "trusted-local":
+            if tr.revision != gitops.baseline_commit(wt) or gitops.diff_of(wt):
+                return problem(c, 409, "Conflict", "Code changed after tests; run tests again")
         merged, out = gitops.try_merge(repo.url, branch)
         if not merged:
             cs.status = "conflicted"
@@ -161,13 +164,23 @@ def tests_run(body: dict, req: Request, s: Session = Depends(db)):
         return problem(c, 401, "Unauthorized", "valid X-API-Key required")
     rid = body.get("run_id", "")
     path = (body.get("path") or "").strip()
-    if not rid or not path:
-        return problem(c, 400, "Bad Request", "run_id and path required")
+    if not rid:
+        return problem(c, 400, "Bad Request", "run_id required")
+    if not path:
+        path = __import__("os").path.join(__import__("app.config", fromlist=["Cfg"]).Cfg.WORK_ROOT, rid, "wt")
     import os
     if not os.path.isdir(path):
         return problem(c, 422, "Unprocessable", "path must exist")
+    from ..config import Cfg
+    wt = os.path.join(Cfg.WORK_ROOT, rid, "wt")
+    if os.getenv("FORGE_SANDBOX") != "trusted-local":
+        if os.path.realpath(path) not in (os.path.realpath(wt), os.path.realpath(os.path.join(wt, "tests"))):
+            return problem(c, 422, "Unprocessable", "Tests must run against this run's worktree")
+    revision = ""
+    try: revision = gitops.baseline_commit(wt)
+    except RuntimeError: pass
     passed, out = quality.run_pytest(path)
-    tr = models.TestRun(run_id=rid, status="passed" if passed else "failed", summary=out[-2000:])
+    tr = models.TestRun(run_id=rid, revision=revision, status="passed" if passed else "failed", summary=out[-2000:])
     s.add(tr); s.flush()
     if not passed:
         s.add(models.Finding(test_run_id=tr.id, severity="error", message=out[-1000:]))

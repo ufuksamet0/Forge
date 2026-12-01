@@ -1,5 +1,5 @@
 """Runs (background execution, cancellation, idempotent resume) + sandboxes."""
-import os, threading, time, subprocess
+import os, threading, time, subprocess, tempfile, signal
 from fastapi import APIRouter, Request, Depends
 from sqlalchemy.orm import Session
 from .. import models
@@ -45,15 +45,21 @@ def _execute(run_id: str):
             return
         # git worktree for the run (best effort; plain dir fallback)
         wt = os.path.join(_run_dir(run_id), "wt")
-        branch = f"task-{run_id[:8]}"
+        branch = f"task-{run_id}"
         have_git = False
         repo = s.query(models.Repository).filter_by(project_id=plan.project_id).order_by(models.Repository.created_at.desc()).first()
         if repo and os.path.isdir(repo.url):
             try:
-                gitops.make_worktree(repo.url, wt, branch)
+                if os.path.isfile(os.path.join(wt, ".git")):
+                    code, current = gitops.sh("git", "branch", "--show-current", cwd=wt)
+                    if code or current != branch:
+                        raise RuntimeError("Unexpected worktree branch")
+                else:
+                    gitops.make_worktree(repo.url, wt, branch)
                 have_git = True
-            except RuntimeError:
-                os.makedirs(wt, exist_ok=True)
+            except RuntimeError as exc:
+                run.status, run.failure = "failed", "Could not create the isolated repository worktree"
+                _emit(s, run_id, "failed", {"reason": run.failure}); s.commit(); return
         else:
             os.makedirs(wt, exist_ok=True)
         run.status = "running"
@@ -72,6 +78,7 @@ def _execute(run_id: str):
             return _do_task(s, run_id, wt, have_git, by_name[nm], idx_of[nm], done)
 
         graph.run_ordered(names, named_deps, do)
+        s.expire_all()
         run = s.query(models.Run).filter_by(id=run_id).first()
         if run.status == "running":
             run.status = "succeeded"
@@ -113,6 +120,23 @@ def _do_task(s: Session, run_id: str, wt: str, have_git: bool, t, idx: int, done
             out = "echo: " + t.payload.get("text", "")
             s.add(models.ToolCall(run_id=run_id, step_id=step.id, tool="echo", args=t.payload, result=out))
             step.status, step.output = "succeeded", out
+        elif t.kind == "agent":
+            from ..engine import coding
+            agents.validate_tool("agent", t.payload)
+            def cancelled():
+                with Mk() as current_session:
+                    current = current_session.query(models.Run).filter_by(id=run_id).first()
+                    return not current or current.status in ("cancelled", "paused")
+            def execute(command):
+                box = models.Sandbox(run_id=run_id, task_id=t.id, backend="docker" if os.getenv("FORGE_SANDBOX") != "trusted-local" else "trusted-local", workdir=wt)
+                s.add(box);s.flush();s.commit()
+                result = _cancellable_run(wt, command, box.id, run_id)
+                box.status="done";s.commit()
+                return result
+            def record(tool,args,result):
+                s.add(models.ToolCall(run_id=run_id,step_id=step.id,tool=tool,args=args,result=result));s.commit()
+            result = coding.run(t.payload["goal"],wt,execute,cancelled,record,t.payload.get("max_steps",8))
+            step.status,step.output = "succeeded",result
         elif t.kind == "write":
             agents.validate_tool("write", t.payload)
             ap = sbx.assert_safe_path(wt, t.payload["path"])
@@ -125,7 +149,7 @@ def _do_task(s: Session, run_id: str, wt: str, have_git: bool, t, idx: int, done
             agents.validate_tool("run", t.payload)
             cmd = t.payload["cmd"]
             box = models.Sandbox(run_id=run_id, task_id=t.id, backend="subprocess", workdir=wt)
-            s.add(box); s.flush()
+            s.add(box); s.flush(); s.commit()
             code, out = _cancellable_run(wt, cmd, box.id, run_id)
             s.add(models.ExecEvent(sandbox_id=box.id, data=out[-4000:]))
             s.add(models.ToolCall(run_id=run_id, step_id=step.id, tool="run", args={"cmd": cmd}, result=f"exit={code}"))
@@ -134,7 +158,9 @@ def _do_task(s: Session, run_id: str, wt: str, have_git: bool, t, idx: int, done
                 step.status, step.output = "succeeded", out[-2000:]
             else:
                 step.status, step.output = "failed", out[-2000:]
-                run.status, run.failure = "failed", f"task {nm} exit {code}"
+                s.refresh(run)
+                if run.status != "cancelled":
+                    run.status, run.failure = "failed", f"task {nm} exit {code}"
                 _emit(s, run_id, "step_failed", {"task": nm, "code": code})
                 s.add(models.Checkpoint(run_id=run_id, state={"at": nm, "failed": True}))
                 s.commit()
@@ -142,9 +168,10 @@ def _do_task(s: Session, run_id: str, wt: str, have_git: bool, t, idx: int, done
         _emit(s, run_id, "step_done", {"task": nm})
         s.commit()
         return "succeeded"
-    except (ValueError, TimeoutError) as e:
+    except (ValueError, TimeoutError, OSError, RuntimeError) as e:
         step.status, step.output = "failed", str(e)[:2000]
-        run.status, run.failure = "failed", str(e)[:500]
+        s.refresh(run)
+        if run.status != "cancelled": run.status, run.failure = "failed", str(e)[:500]
         _emit(s, run_id, "step_failed", {"task": nm, "error": str(e)[:200]})
         s.commit()
         return "failed"
@@ -153,33 +180,55 @@ def _do_task(s: Session, run_id: str, wt: str, have_git: bool, t, idx: int, done
 def _cancellable_run(wt: str, cmd: list, box_id: str, run_id: str, timeout: int = 120) -> tuple[int, str]:
     """Popen + poll so cancel kills the subprocess (mandatory scenario)."""
     from ..db import Session as Mk
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                         text=True, cwd=wt, env=sbx.scrubbed_env())
-    out = ""
-    start = time.time()
-    while True:
-        if p.poll() is not None:
-            out += p.stdout.read() or ""
-            return p.returncode, out[-8000:]
-        if time.time() - start > timeout:
-            p.kill()
-            return 124, (out + "\ntask timeout")[-8000:]
-        s = Mk()
-        cur = s.query(models.Run).filter_by(id=run_id).first()
-        cancelled = bool(cur and cur.status == "cancelled")
-        s.close()
-        if cancelled:
-            p.kill()
-            return 130, (out + "\ncancelled")[-8000:]
-        time.sleep(0.2)
+    container = "forge-" + box_id.replace("_", "-")
+    trusted_local = os.getenv("FORGE_SANDBOX") == "trusted-local"
+    if not trusted_local:
+        if not sbx.docker_available():
+            return 125, "Docker sandbox unavailable; execution stopped. FORGE_SANDBOX=trusted-local is for explicitly trusted development only."
+        cmd = sbx.docker_command() + ["run", "--name", container, "--rm", "--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=128", "--memory=512m", "--cpus=1", "--user=" + str(getattr(os, "getuid", lambda: 1000)()) + ":" + str(getattr(os, "getgid", lambda: 1000)()), "--mount", "type=bind,src="+os.path.realpath(wt)+",dst=/w", "-w", "/w", os.getenv("FORGE_SANDBOX_IMAGE", "python:3.12-alpine"), *cmd]
+    def stop_process(process):
+        if not trusted_local:
+            subprocess.run(sbx.docker_command() + ["rm", "-f", container], capture_output=True, timeout=15)
+        if process.poll() is None:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, timeout=15)
+            else:
+                os.killpg(process.pid, signal.SIGKILL)
+        process.wait(timeout=15)
+    with tempfile.TemporaryFile(mode="w+") as log:
+        process = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, text=True, cwd=wt, env=sbx.scrubbed_env() if trusted_local else sbx.docker_env(), start_new_session=os.name != "nt", creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0)
+        start = time.monotonic()
+        while True:
+            check = Mk()
+            try:
+                current = check.query(models.Run).filter_by(id=run_id).first()
+                cancelled = bool(current and current.status == "cancelled")
+            finally:
+                check.close()
+            if cancelled:
+                stop_process(process)
+                return 130, "cancelled"
+            if process.poll() is not None:
+                log.seek(0); return process.returncode, log.read()[-8000:]
+            if time.monotonic() - start > timeout:
+                stop_process(process)
+                return 124, "task timeout"
+            time.sleep(0.1)
 
 def _finalize_changeset(s: Session, run_id: str, wt: str, have_git: bool, branch: str):
     diff = ""
     if have_git:
         try:
             diff = gitops.diff_of(wt)
-        except Exception:
-            diff = ""
+            if diff:
+                code, output = gitops.sh("git", "add", "--all", cwd=wt)
+                if code != 0: raise RuntimeError("Could not stage generated changes")
+                code, output = gitops.sh("git", "-c", "user.name=Forge", "-c", "user.email=forge@localhost", "commit", "-m", "Forge reviewed work " + run_id, cwd=wt)
+                if code != 0: raise RuntimeError("Could not commit generated changes")
+        except RuntimeError as exc:
+            run = s.query(models.Run).filter_by(id=run_id).first()
+            run.status = "failed"; run.failure = str(exc)
+            s.commit(); return
     s.add(models.Changeset(run_id=run_id, diff=diff or "(no changes)", status="pending"))
     s.commit()
 
@@ -269,7 +318,7 @@ def create_sandbox(body: dict, req: Request, s: Session = Depends(db)):
         return problem(c, 422, "Unprocessable", str(e))
     try:
         wd, res = sbx.run_task(Cfg.WORK_ROOT, cmd, timeout=min(int(body.get("timeout", 60)), Cfg.MAX_TASK_SECS))
-    except (ValueError, TimeoutError) as e:
+    except (ValueError, TimeoutError, OSError, RuntimeError) as e:
         return problem(c, 422 if isinstance(e, ValueError) else 503, "Sandbox Error", str(e))
     box = models.Sandbox(run_id=body.get("run_id", ""), task_id=body.get("task_id", ""), backend=res.backend, workdir=wd)
     s.add(box); s.flush()

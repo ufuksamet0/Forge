@@ -11,3 +11,9 @@ node_modules/
 /tmp/forge-work*
 forge.db*
 .DS_Store
+
+.env
+.env.*
+!.env.example
+.data/
+.build/

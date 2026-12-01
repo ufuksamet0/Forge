@@ -1,72 +1,46 @@
-# Forge — autonomous multi-agent software workspace (human-gated)
+# Forge — onaylı kodlama ajanı
 
-Project intake → DAG planning (cycle-reject) → approval → local-demo agent runs (typed tools, bounded) → isolated sandbox → git worktree/branch + diff → quality gate (tests block merge) → replay/resume.
+Repo bağlantısı, AI planı, en çok sekiz adımlı gerçek model/araç döngüsü, izole komut/test, diff ve commit kapısı.
 
-## Quick start (<3 min)
+Ürünleştirme uygulanıyor. Derleme, birim testi ve canlı kanıtlar ayrı izlenir; bu sürüm tüm kabul testleri tamamlanmış bir final release olarak etiketlenmedi.
 
-```bash
-cd services/api
-python3.12 -m venv .venv && ./.venv/bin/pip install -r requirements.txt
-ADDR=:8090 ALLOW_ANON=true SQLITE_PATH=/tmp/forge.db WORK_ROOT=/tmp/forge-work ./.venv/bin/python -m uvicorn app.main:app --port 8090
-# new terminal:
-BASE_URL=http://localhost:8090 bash ../../scripts/demo.sh
+## Bağımsız kurulum
+
+macOS, Linux veya Windows üzerinde Python 3.12+ ve Linux container çalıştırabilen Docker Desktop/Engine + Compose gerekir. Bu klasör diğer dokuz proje olmadan kullanılabilir.
+
+```sh
+python3 scripts/product.py up --build -d
 ```
 
-Demo: project → import fixture repo → plan → approve → run (idempotent) → events → tests → changeset → merge → resume check.
+Windows PowerShell'de aynı komutu `python` ile çalıştırın. Arayüz: http://localhost:3002. İlk açılışta **Create owner access**, ardından anahtarı **Copy access key for recovery** ile güvenli biçimde saklayın. Anahtar tarayıcı sekmesi oturumunda tutulur.
 
-## Roles
+Sağlayıcı için `AI_PROVIDER_FILE` ortam değişkenini özel dosyanıza ayarlayın. CV paketi içinde üst klasördeki AIprovider.md otomatik okunur. Dosya biçimi `baseurl=...`, `api=...`, `model id=...`; alternatif olarak AI_BASE_URL, AI_API_KEY, AI_MODEL ortam değişkenlerini kullanın. Kimlik bilgilerini repoya eklemeyin. Web'de sağlayıcı yapılandırması yetkili ve gerekli bağlamın dışarı gönderilmesini belirler. Normal testler sağlayıcıya çağrı yapmaz.
 
-owner/admin: manage+projects; member: projects; viewer: read-only. First POST /keys bootstraps owner.
+Demo için açıkça `AI_MODE=demo` kullanın. OmniStudio medya demosu ayrıca `MEDIA_BACKEND=demo` ister. Ürün profili model hatasında sentetik başarıya dönmez. `.env.example` port ve yerel model ayarlarını açıklar. Python sağlayıcı istemcilerinde `AI_DAILY_REQUEST_LIMIT` varsayılanı 1000 dış istek/UTC gündür; 0 dış çağrıyı kapatır.
 
-## Profiles
+## İşletim ve yedek
 
-- Minimal: SQLite file, subprocess sandbox, internal DAG engine (default, zero deps beyond pip).
-- Advanced: Postgres (+pgvector image ready) via DATABASE_URL, Docker sandbox (auto when daemon reachable), Temporal/LangGraph queued behind typed interfaces (capability matrix: unverified).
-
-## Honest limits
-
-No real LLM agents (local-demo deterministic only), no Temporal server, no gVisor (macOS), pgvector unused, no push to remotes (merge local only).
-
-## Screenshots (real, 1280x720, live API+web)
-
-- Dashboard: `docs/screenshots/f-overview.png`
-- Runs + replay: `docs/screenshots/f-runs.png`
-- Review + approvals: `docs/screenshots/f-review.png`
-- Tests: `docs/screenshots/f-tests.png`
-- Context search: `docs/screenshots/f-context.png`
-
-## Architecture
-
-```mermaid
-flowchart LR
-  UI[Next.js :3000] --> API[FastAPI :8090]
-  CLI[demo.sh] --> API
-  API --> DAG[local engine | LangGraph StateGraph]
-  API --> SBX[Docker network=none | subprocess scrubbed]
-  API --> GIT[worktree+branch, diff, merge]
-  API --> DB[(SQLite | Postgres+pgvector)]
+```sh
+python3 scripts/product.py ps
+python3 scripts/product.py logs --tail 100
+python3 scripts/product.py backup ../02-Forge-backup.tar.gz
+python3 scripts/product.py restore ../02-Forge-backup.tar.gz --target ../02-Forge-restored
+python3 scripts/product.py stop
+python3 scripts/product.py start
 ```
 
-## Configuration
+Yedek komutu tutarlılık için bu ürünün servislerini durdurur, /data ve /work volume içeriğini alır ve önceden çalışan servisleri yeniden başlatır. Model cache'i hariçtir. Kurulum şifreleme/imza anahtarları yedeğe dahildir; arşivi özel saklayın. Restore yalnız boş ayrı dizine çıkarır ve SHA-256 kontrol eder; çalışan volume'u otomatik değiştirmez. `down -v` veriyi siler; rutin durdurmada kullanmayın.
 
-| Var | Default | Purpose |
-|---|---|---|
-| ADDR | :8090 | listen |
-| DATABASE_URL | (sqlite) | Postgres when set |
-| SQLITE_PATH | forge.db | minimal persistence |
-| WORK_ROOT | /tmp/forge-work | run workdirs |
-| FORGE_GRAPH | local | langgraph to use StateGraph engine |
-| OLLAMA_URL | 127.0.0.1:11434 | assist (unverified w/o daemon) |
-| RATE_LIMIT_RPM | 300 | per-identity limit |
+## Mimari
 
-## Test commands
+FastAPI/SQLAlchemy + SQLite, Next.js. Komutlar ayrı Docker engine içinde; host Docker socket bağlanmaz. Her kurulum tek API replika kullanır. Veritabanı, anahtarlar, model ayarları ve volume'lar diğer projelerden bağımsızdır. API ve web host portları varsayılan olarak loopback'e bağlanır.
 
-`cd services/api && pytest tests/ -q` (20 tests) · `BASE_URL=... bash scripts/demo.sh` · `BASE_URL=... N=10 scripts/bench.py` · `bench_matrix.py` for the 20-task matrix.
+## Portföy senaryosu
 
-## Limitations (honest)
+Build ekranında küçük bir repo görevi verin; planı onaylayın, diffi inceleyin, testten sonra birleştirin.
 
-No real LLM agents, no Temporal server, no gVisor (macOS), pgvector mechanism-only (synthetic vectors), no pushed remotes, single-node rate limit. All marked in docs/RTM.md.
+## Doğrulama ve açık sınırlar
 
-## Resume bullet (verified only)
+Docker içinde gerçek model görevinin tamamı ve yeniden başlatma/merge kanıtı; bağımsız kurulumda repo içeriğinin /work altında hazırlanması. macOS üzerinde yerel kontroller yürütülüyor. Linux/macOS/Windows için eklenen CI iş akışları henüz uzakta çalıştırılmadı; tüm host platformları doğrulanmış sayılmaz. Güncel kanıtlar `docs/evidence/` altında, açık madde envanteri `docs/PRODUCTIZATION_AUDIT.md` dosyasındadır.
 
-Built Forge workspace slice (Python FastAPI + Next.js): DAG-planned agent runs with human approval gates, isolated sandboxes, git worktree review, pytest quality gates; 20/20 tests, 20-task bench 20/20 pass, real UI screenshots.
+Eski faz belgeleri [LEGACY_README](docs/LEGACY_README.md) altında tarihsel kayıt olarak korunur; eski demo/üçüncü taraf entegrasyon iddiaları yeni profilin kanıtı değildir.

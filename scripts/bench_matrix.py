@@ -22,7 +22,7 @@ H = key
 
 repo = tempfile.mkdtemp() + "/repo"
 os.makedirs(repo)
-fx = "/Users/ufuksamet/Desktop/CV/02-Forge/fixtures/demo-repo"
+fx = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fixtures", "demo-repo")
 subprocess.run(["cp", "-r", fx + "/.", repo], check=True)
 subprocess.run(["git", "-C", repo, "init", "-q"], check=True)
 subprocess.run(["git", "-C", repo, "config", "user.email", "b@b"], check=True)

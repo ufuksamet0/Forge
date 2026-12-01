@@ -1,11 +1,12 @@
 "use client";
+import { apiFetch } from "../_product/client";
 import { useState } from "react";
-const base = process.env.NEXT_PUBLIC_API || "http://localhost:8090";
+const base = process.env.NEXT_PUBLIC_API || "/backend";
 export default function Context() {
   const [pid, setPid] = useState(""); const [q, setQ] = useState("add");
   const [out, setOut] = useState<any>(null);
   async function search() {
-    const r = await fetch(`${base}/context/search`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project_id: pid, q }) });
+    const r = await apiFetch(`${base}/context/search`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project_id: pid, q }) });
     setOut(await r.json());
   }
   return (<main><h1>Context</h1><p>Syntax-aware chunks with commit provenance. Secrets excluded at index time.</p>
