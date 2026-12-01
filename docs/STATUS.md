@@ -87,3 +87,9 @@ Spec: `02-forge.md` (122 lines) — authoritative. Repo was empty except spec.
 
 ## Test env note (2026-12-01)
 - `pytest` must run with `services/api/.venv/bin/python` (has langgraph 1.2.24 + deps); system python3 lacks them so `test_langgraph_runner_if_available` falls back to local. Verified: venv `23 passed`.
+
+## Full-plan pass (2026-12-01) — backend/UI/bench, stub-safe
+- Assist: `tests/test_assist.py` (empty goal 422; no-provider+no-ollama honest 503 with X-Request-ID). Live provider path unchanged, recorded blocked-pending-key (upstream 401 on 01's key).
+- MotionUI: `apps/web/app/_product/product.css` += `fg-*` utilities (fade-up/shimmer/pulse/step, 120-200ms + reduced-motion). `npm run build` ok.
+- Bench: `docs/evidence/bench-forge-2026-12-01.json` N=10 p50 516.8ms p95 519.2ms (echo+pytest+write plan, trusted-local sandbox).
+- Fix (harness): `scripts/bench.py` + `bench_matrix.py` passed key as `body` positional (`api("GET",url,key)` -> header missing -> 401); now `api("GET",url,None,key)`. Product needed no change (TestClient proved GET 200).

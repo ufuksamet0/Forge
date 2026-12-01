@@ -49,6 +49,17 @@ async def mw(req: Request, call_next):
         return JSONResponse({"type": "https://forge.local/problems/rate-limited", "title": "Rate Limited",
                              "status": 429, "detail": "per-identity rate limit", "instance": c},
                             status_code=429, headers={"X-Request-ID": c, "Retry-After": str(retry)})
+    if req.url.path not in ("/healthz", "/readyz", "/openapi.json", "/docs") and req.method != "OPTIONS":
+        from .db import Session as SessionFactory
+        from .deps import need
+        with SessionFactory() as session:
+            first_key = req.url.path == "/keys" and req.method == "POST" and session.query(__import__("app.models", fromlist=["ApiKey"]).ApiKey).count() == 0
+            if not first_key:
+                scopes = () if req.method in ("GET", "HEAD") else (("manage",) if req.url.path.startswith("/keys") else ("projects",))
+                key, error = need(session, req, *scopes)
+                if key is None or error:
+                    status = 401 if key is None else 403
+                    return __import__("app.deps", fromlist=["problem"]).problem(c, status, "Unauthorized" if status == 401 else "Forbidden", "Valid access with the required permission is needed")
     try:
         resp = await call_next(req)
     except Exception:
@@ -66,6 +77,12 @@ async def mw(req: Request, call_next):
 def startup():
     os.makedirs(Cfg.WORK_ROOT, exist_ok=True)
     init_db()
+    from .db import Session
+    from . import models
+    with Session() as session:
+        for run in session.query(models.Run).filter(models.Run.status.in_(("queued", "running"))).all():
+            run.status, run.failure = "paused", "Service restarted; review the partial worktree before resuming"
+        session.commit()
 
 for mod in (projects_plans, runs_sandbox, git_context_quality, replay_auth):
     app.include_router(mod.r)

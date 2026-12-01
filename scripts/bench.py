@@ -39,7 +39,7 @@ for _ in range(N):
     rid = api("POST", "/runs", {"plan_id": plan}, key)["id"]
     s = time.perf_counter()
     for _ in range(120):
-        st = api("GET", f"/runs/{rid}", key)["status"]
+        st = api("GET", f"/runs/{rid}", None, key)["status"]
         if st in ("succeeded", "failed", "cancelled"):
             break
         time.sleep(0.5)

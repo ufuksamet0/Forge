@@ -51,7 +51,7 @@ api("POST", f"/plans/{plan['id']}/approve", {"approve": True}, H)
 def wait_run(rid):
     s = time.perf_counter()
     while True:
-        st = api("GET", f"/runs/{rid}", H)["status"]
+        st = api("GET", f"/runs/{rid}", None, H)["status"]
         if st in ("succeeded", "failed", "cancelled"):
             return st, (time.perf_counter() - s) * 1000
         time.sleep(0.5)
