@@ -84,3 +84,6 @@ Spec: `02-forge.md` (122 lines) — authoritative. Repo was empty except spec.
 ## AI + Motion pass (2026-12-01)
 - AI provider: CV/AIprovider.md via scripts/ai_env.sh (AI_BASE_URL/AI_API_KEY/AI_MODEL, secret never in code). Live provider: Muse Spark 1.2 Contributor at https://api.meta.ai/v1; stub fallback labeled.
 - MotionUI: 120-200ms ease-out utilities + prefers-reduced-motion support (web _product/product.css or native Motion.swift for 09-Aura).
+
+## Test env note (2026-12-01)
+- `pytest` must run with `services/api/.venv/bin/python` (has langgraph 1.2.24 + deps); system python3 lacks them so `test_langgraph_runner_if_available` falls back to local. Verified: venv `23 passed`.
