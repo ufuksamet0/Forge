@@ -12,9 +12,9 @@ Bu kayıt uygulama sırasında güncellenir. Aşağıdaki metin eşleşmeleri te
 
 ## Kaynakta incelenecek işaretler
 
-- `scripts/bench.py:22` — `fx = "/Users/ufuksamet/Desktop/CV/02-Forge/fixtures/demo-repo"`
+- `scripts/bench.py:22` — `fx = "02-Forge/fixtures/demo-repo"`
 - `scripts/bench_matrix.py:2` — `"""20-task reproducible bench matrix (local-demo, no paid deps).`
-- `scripts/bench_matrix.py:25` — `fx = "/Users/ufuksamet/Desktop/CV/02-Forge/fixtures/demo-repo"`
+- `scripts/bench_matrix.py:25` — `fx = "02-Forge/fixtures/demo-repo"`
 - `services/api/app/models.py:52` — `status: Mapped[str] = mapped_column(String, nullable=False, default="queued")`
 - `services/api/app/models.py:72` — `status: Mapped[str] = mapped_column(String, nullable=False, default="queued")  # queued|running|succeeded|failed|cancelled|paused`
 - `services/api/app/models.py:82` — `status: Mapped[str] = mapped_column(String, nullable=False, default="queued")`
